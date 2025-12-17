@@ -1,0 +1,16 @@
+flowchart TB
+  CRON["Cron scheduler<br/>(hourly polling)"]
+  COUNCILS["Find councils with active<br/>immediate subscriptions"]
+  SUBS["Load subscriptions<br/>(per council)"]
+  TARGETS["Resolve targets<br/>(all or scoped)"]
+  CHANGE["Detect transition<br/>(latest vs previous snapshot)"]
+  DEDUP["Check delivery table<br/>(idempotency)"]
+  SEND["Send email"]
+  RECORD["Insert delivery record"]
+  SKIP["Skip safely"]
+
+  CRON --> COUNCILS --> SUBS --> TARGETS --> CHANGE
+  CHANGE -->|changed| DEDUP
+  CHANGE -->|no change| SKIP
+  DEDUP -->|not sent| SEND --> RECORD
+  DEDUP -->|already sent| SKIP

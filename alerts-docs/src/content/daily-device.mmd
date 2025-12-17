@@ -1,0 +1,30 @@
+sequenceDiagram
+  autonumber
+  participant Cron as Cron Scheduler
+  participant Job as Daily Device Job
+  participant DB as Database
+  participant Mail as Email Service
+
+  Cron->>Job: RunDailyDeviceReportsOnce()<br/>(yesterday, London time)
+
+  Job->>DB: SELECT DISTINCT council_id<br/>FROM alert_subscriptions<br/>WHERE active AND daily_devices
+  DB-->>Job: councilIDs
+
+  loop each council
+    Job->>DB: LoadDailyDeviceSubscriptions(councilID)
+    DB-->>Job: subscriptions
+
+    loop each subscription
+      Job->>DB: ResolveDevicesForSubscription()<br/>(all/apps/individual)
+      DB-->>Job: devices
+
+      loop each device
+        Job->>DB: LoadDeviceHistoryRange()<br/>snapshot_at asc<br/>(fromUTC, toUTC)
+        DB-->>Job: history snapshots
+
+        Job->>Job: CompressDeviceStatusChanges(history)<br/>(keep transitions only)
+      end
+
+      Job->>Mail: Send daily digest HTML<br/>(changes or “All stable”)
+    end
+  end

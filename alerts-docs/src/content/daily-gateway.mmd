@@ -1,0 +1,32 @@
+sequenceDiagram
+  autonumber
+  participant Cron as Cron Scheduler
+  participant Job as Daily Gateway Job
+  participant DB as Database
+  participant Mail as Email Service
+
+  Cron->>Job: RunDailyGatewayReportsOnce()<br/>(yesterday, London time)
+
+  Job->>DB: SELECT DISTINCT council_id<br/>FROM alert_subscriptions<br/>WHERE active AND daily_gateways
+  DB-->>Job: councilIDs
+
+  loop each council
+    Job->>DB: LoadDailyGatewaySubscriptions(councilID)<br/>(preload device_subscriptions)
+    DB-->>Job: subscriptions
+
+    Note over Job: Build local-day window<br/>[00:00..24:00] London → UTC
+
+    loop each subscription
+      Job->>DB: ResolveGatewaysForSubscription()<br/>(IsAllGateways OR scoped)
+      DB-->>Job: gateways
+
+      loop each gateway
+        Job->>DB: LoadGatewayHistoryRange()<br/>snapshot_at asc<br/>(fromUTC, toUTC)
+        DB-->>Job: history snapshots
+
+        Job->>Job: CompressGatewayStatusChanges(history)<br/>(keep transitions only)
+      end
+
+      Job->>Mail: Send daily digest email<br/>(transitions OR “All stable”)
+    end
+  end

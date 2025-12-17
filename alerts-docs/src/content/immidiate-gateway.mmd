@@ -1,0 +1,41 @@
+sequenceDiagram
+  autonumber
+  participant Cron as Cron Scheduler
+  participant Job as Immediate Gateway Job
+  participant DB as Database
+  participant Mail as Email Service
+
+  Cron->>Job: RunImmediateGatewayAlerts()
+
+  Job->>DB: SELECT DISTINCT council_id<br/>FROM alert_subscriptions<br/>WHERE active AND immediate_gateways
+  DB-->>Job: councilIDs
+
+  loop each council
+    Job->>DB: LoadImmediateGatewaySubscriptions(councilID)<br/>(preload device_subscriptions)
+    DB-->>Job: subscriptions
+
+    loop each subscription
+      Job->>DB: ResolveGatewaysForSubscription()<br/>(IsAllGateways OR scoped)
+      DB-->>Job: gateways
+
+      loop each gateway
+        Job->>DB: GatewayStatusChanged()<br/>(ORDER snapshot_at DESC LIMIT 2)
+        DB-->>Job: latest, previous
+
+        alt status changed
+          Job->>DB: WasImmediateGatewayAlertSent()<br/>(subscription + gateway + snapshot + status + email)
+          DB-->>Job: alreadySent?
+
+          alt not sent
+            Job->>Mail: Send immediate gateway email
+            Job->>DB: MarkImmediateGatewayAlertSent()<br/>(INSERT alert_deliveries)
+          else already sent
+            Job-->>Job: Skip duplicate
+          end
+
+        else no change
+          Job-->>Job: Skip
+        end
+      end
+    end
+  end

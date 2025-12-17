@@ -1,0 +1,23 @@
+sequenceDiagram
+  autonumber
+  participant Cron as ScheduleHourly
+  participant Job as RunOnce()
+  participant DB as Database
+  participant TTN as TTN API
+  participant Inv as Inventory Queries
+  participant Up as UpsertCurrentState()
+
+  Cron->>Job: RunOnce() (hourly)
+  Job->>DB: SELECT councils with TTN credentials
+  DB-->>Job: council list
+
+  loop each council (workers)
+    Job->>TTN: SyncCouncilFromTTN(ctx, councilID)
+    TTN-->>Job: inventory sync completed
+    Job->>Inv: QueryInventoryLikeHandler(ctx, councilID)
+    Inv-->>Job: applications, gateways, devices (latest)
+    Job->>Up: UpsertCurrentState(ctx, councilID, apps, gws, devices, deleteStale=true)
+    Up->>DB: Upsert applications
+    Up->>DB: Update devices latest snapshot fields
+    Note over Up,DB: device_histories are inserted elsewhere\n(this step updates only current snapshot on devices)
+  end

@@ -1,0 +1,43 @@
+sequenceDiagram
+  autonumber
+  participant Cron as Cron Scheduler
+  participant Job as Immediate Device Job
+  participant DB as Database
+  participant Mail as Email Service
+
+  Cron->>Job: RunImmediateDeviceAlerts()
+
+  Job->>DB: SELECT DISTINCT council_id<br/>FROM alert_subscriptions<br/>WHERE active AND immediate_devices
+  DB-->>Job: councilIDs
+
+  loop each council
+    Job->>DB: LoadImmediateDeviceSubscriptions(councilID)<br/>(preload device_subscriptions)
+    DB-->>Job: subscriptions
+
+    loop each subscription
+      Job->>DB: ResolveDevicesForSubscription()<br/>(all / applications / individual)
+      DB-->>Job: devices
+
+      loop each device
+        Job->>Job: ensureDeviceBelongsToCouncil(device, councilID)
+
+        Job->>DB: DeviceStatusChanged()<br/>(ORDER snapshot_at DESC LIMIT 2)
+        DB-->>Job: latest, previous
+
+        alt status changed
+          Job->>DB: WasImmediateDeviceAlertSent()<br/>(subscription + device + snapshot + status + email)
+          DB-->>Job: alreadySent?
+
+          alt not sent
+            Job->>Mail: Send immediate device HTML email
+            Job->>DB: MarkImmediateDeviceAlertSent()<br/>(INSERT device_alert_deliveries)
+          else already sent
+            Job-->>Job: Skip duplicate
+          end
+
+        else no change
+          Job-->>Job: Skip
+        end
+      end
+    end
+  end
